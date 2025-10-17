@@ -1,0 +1,7 @@
+numpy
+scipy
+scikit-learn
+patsy
+pandas
+statsmodels
+texttable
