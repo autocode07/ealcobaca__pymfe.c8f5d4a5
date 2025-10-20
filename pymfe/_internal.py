@@ -1080,10 +1080,9 @@ def process_features(
 
     if not groups:
         if custom_class_ is None:
-            groups = tuple()
-
-        else:
             groups = ("custom",)
+        else:
+            groups = tuple()
 
     processed_ft = _preprocess_iterable_arg(features)  # type: t.List[str]
 
