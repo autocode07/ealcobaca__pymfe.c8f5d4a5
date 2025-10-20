@@ -798,12 +798,8 @@ class MFE:
 
         return data_cat
 
-    def _set_data_numeric(
-        self,
-        transform_cat: str = None,
-        rescale: t.Optional[str] = None,
-        rescale_args: t.Optional[t.Dict[str, t.Any]] = None,
-    ) -> np.ndarray:
+    def _set_data_numeric(self, transform_cat: str=None, rescale: t.Optional[
+        str]=None, rescale_args: t.Optional[t.Dict[str, t.Any]]=None) ->np.ndarray:
         """Returns numeric data from the fitted dataset.
 
         Parameters
@@ -847,57 +843,102 @@ class MFE:
             If `transform_cat` is not in the set {None, `one-hot`, `gray`,
             `one-hot-full`}.
         """
-        if self.X is None:
-            raise TypeError(
-                "It is necessary to fit valid data into the "
-                'model before setting up numeric data. ("X" '
-                'attribute is "NoneType").'
-            )
-
-        if self._attr_indexes_num is None:
-            raise TypeError(
-                "No information about indexes of numeric "
-                "attributes. Please be sure to call method "
-                '"_fill_col_ind_by_type" before this method.'
-            )
-
-        if (
-            transform_cat is not None
-            and transform_cat not in _internal.VALID_TRANSFORM_CAT
-        ):
-            raise ValueError(
-                "Invalid 'transform_cat' value ('{}'). Must be a value in {}."
-                .format(transform_cat, _internal.VALID_TRANSFORM_CAT)
-            )
-
-        data_num = self.X[:, self._attr_indexes_num]
-
-        if transform_cat:
-            if transform_cat == "gray":
-                cat_dummies = _internal.transform_cat_gray(
-                    self.X[:, self._attr_indexes_cat]
-                )
-
-            else:
-                _use_all_ohe_columns = transform_cat == "one-hot-full"
-
-                cat_dummies = _internal.transform_cat_onehot(
-                    self.X[:, self._attr_indexes_cat],
-                    use_all_columns=_use_all_ohe_columns,
-                )
-
-            if cat_dummies is not None and cat_dummies.size > 0:
-                data_num = np.hstack((data_num, cat_dummies)).astype(float)
-
-        if rescale:
-            data_num = _internal.rescale_data(
-                data=data_num, option=rescale, args=rescale_args
-            )
-
-        if data_num.dtype != float:
-            data_num = data_num.astype(float)
-
-        return data_num
+        # Validate instance attributes
+        if self.X is None or self._attr_indexes_num is None:
+            raise TypeError("X or _attr_indexes_num instance attributes are NoneType")
+    
+        # Validate transform_cat parameter
+        valid_transform_cat = {None, 'one-hot', 'gray', 'one-hot-full'}
+        if transform_cat not in valid_transform_cat:
+            raise ValueError(f"transform_cat must be one of {valid_transform_cat}")
+    
+        # Start with the original data
+        data = self.X
+        needs_copy = False
+    
+        # Handle categorical transformation
+        if transform_cat is not None and hasattr(self, '_attr_indexes_cat') and self._attr_indexes_cat is not None:
+            needs_copy = True
+            data = data.copy()
+        
+            # Get categorical columns
+            cat_cols = self._attr_indexes_cat
+        
+            if transform_cat == 'gray':
+                # Binary encoding for categorical data
+                for col_idx in cat_cols:
+                    unique_vals = np.unique(data[:, col_idx])
+                    if len(unique_vals) > 2:
+                        # Create binary representation
+                        for i, val in enumerate(unique_vals[:-1]):  # k-1 encoding
+                            data[:, col_idx] = np.where(data[:, col_idx] == val, 1, 0)
+                        
+            elif transform_cat in ['one-hot', 'one-hot-full']:
+                # One-hot encoding
+                new_cols = []
+                cols_to_remove = []
+            
+                for col_idx in cat_cols:
+                    unique_vals = np.unique(data[:, col_idx])
+                    cols_to_remove.append(col_idx)
+                
+                    if transform_cat == 'one-hot':
+                        # k-1 encoding (drop first category)
+                        for val in unique_vals[1:]:
+                            new_col = (data[:, col_idx] == val).astype(int)
+                            new_cols.append(new_col.reshape(-1, 1))
+                    else:  # one-hot-full
+                        # k encoding (all categories)
+                        for val in unique_vals:
+                            new_col = (data[:, col_idx] == val).astype(int)
+                            new_cols.append(new_col.reshape(-1, 1))
+            
+                # Remove original categorical columns and add new ones
+                if new_cols:
+                    # Remove categorical columns
+                    data = np.delete(data, cols_to_remove, axis=1)
+                    # Add new one-hot columns
+                    new_cols_array = np.hstack(new_cols)
+                    data = np.hstack([data, new_cols_array])
+    
+        # Apply rescaling if specified
+        if rescale is not None:
+            if not needs_copy:
+                data = data.copy()
+                needs_copy = True
+            
+            # Get numeric columns for rescaling
+            num_cols = self._attr_indexes_num if hasattr(self, '_attr_indexes_num') else range(data.shape[1])
+        
+            if rescale == 'standard' or rescale == 'standardization':
+                # Standardization (z-score normalization)
+                for col_idx in num_cols:
+                    if col_idx < data.shape[1]:  # Check if column still exists after transformation
+                        col_data = data[:, col_idx].astype(float)
+                        mean_val = np.mean(col_data)
+                        std_val = np.std(col_data)
+                        if std_val != 0:
+                            data[:, col_idx] = (col_data - mean_val) / std_val
+                        
+            elif rescale == 'minmax' or rescale == 'min-max':
+                # Min-max normalization
+                min_val = rescale_args.get('min_val', 0) if rescale_args else 0
+                max_val = rescale_args.get('max_val', 1) if rescale_args else 1
+            
+                for col_idx in num_cols:
+                    if col_idx < data.shape[1]:
+                        col_data = data[:, col_idx].astype(float)
+                        col_min = np.min(col_data)
+                        col_max = np.max(col_data)
+                        if col_max != col_min:
+                            data[:, col_idx] = min_val + (col_data - col_min) * (max_val - min_val) / (col_max - col_min)
+    
+        # Convert to float if needed and return
+        if needs_copy:
+            return data.astype(float)
+        else:
+            # Return original data if no changes needed
+            return self.X
 
     def fit(
         self,
