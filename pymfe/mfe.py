@@ -1468,104 +1468,57 @@ class MFE:
 
         return tuple(sorted(metafeat_names))
 
-    def _extract_with_bootstrap(
-        self,
-        extractor: "MFE",
-        sample_num: int,
-        arguments_fit: t.Dict[str, t.Any],
-        arguments_extract: t.Dict[str, t.Any],
-        verbose: int = 0,
-    ) -> t.Tuple[np.ndarray, ...]:
+    def _extract_with_bootstrap(self, extractor: 'MFE', sample_num: int,
+        arguments_fit: t.Dict[str, t.Any], arguments_extract: t.Dict[str, t.Any
+        ], verbose: int=0) ->t.Tuple[np.ndarray, ...]:
         """Extract metafeatures using bootstrapping."""
-        if self.X is None:
-            raise TypeError(
-                "Fitted data not found. Please call 'fit' method first."
-            )
-
-        def _handle_extract_ret(
-            res: t.Tuple[np.ndarray, ...],
-            args: t.Tuple[t.Sequence, ...],
-            it_num: int,
-        ) -> t.Tuple[np.ndarray, ...]:
-            """Handle each .extraction method return value."""
-            mtf_names, mtf_vals, mtf_time = res
-
-            if not self.timeopt:
-                cur_mtf_names, cur_mtf_vals = args
-
-            else:
-                cur_mtf_names, cur_mtf_vals, cur_mtf_time = args
-
-            if mtf_names.size:
-                mtf_vals[:, it_num] = cur_mtf_vals
-
-                if self.timeopt:
-                    mtf_time += cur_mtf_time
-
-            else:
-                mtf_names = np.asarray(cur_mtf_names, dtype=str)
-                mtf_vals = np.zeros(
-                    (len(cur_mtf_vals), sample_num), dtype=float
-                )
-                mtf_vals[:, 0] = cur_mtf_vals
-
-                if self.timeopt:
-                    mtf_time = np.asarray(cur_mtf_time, dtype=float)
-
-            return mtf_names, mtf_vals, mtf_time
-
-        res = 3 * (np.array([]),)
-
-        if self.random_state is None:
-            # Enforce pseudo-random behaviour to avoid previously set
-            # random seeds out of this context
-            np.random.seed()
-
-        bootstrap_random_state = (
-            self.random_state
-            if self.random_state is not None
-            else np.random.randint(2 ** 20 - 1)
-        )
-
-        for it_num in np.arange(sample_num):
+        if self.X is None or self.y is None:
+            raise TypeError("No data fitted. Call 'fit' method before bootstrap extraction.")
+    
+        n_samples = self.X.shape[0]
+        mtf_names = None
+        mtf_vals_list = []
+        mtf_time_list = []
+    
+        for i in range(sample_num):
             if verbose > 0:
-                print(
-                    "Extracting from sample dataset {} of {} ({:.2f}%)..."
-                    .format(
-                        1 + it_num,
-                        sample_num,
-                        100.0 * (1 + it_num) / sample_num,
-                    )
-                )
-
-            # Note: setting random state to prevent same sample indices due
-            # to random states set during fit/extraction
-            np.random.seed(bootstrap_random_state)
-            bootstrap_random_state += 1
-
-            sample_inds = np.random.randint(
-                self.X.shape[0], size=self.X.shape[0]
-            )
-
-            X_sample = self.X[sample_inds, :]
-            y_sample = self.y[sample_inds] if self.y is not None else None
-
-            extractor.fit(X_sample, y_sample, **arguments_fit)
-
-            res = _handle_extract_ret(
-                res=res,
-                args=extractor.extract(**arguments_extract),
-                it_num=it_num,
-            )
-
-            if verbose > 0:
-                print(
-                    "Done extracting from sample dataset {}.\n".format(
-                        1 + it_num
-                    )
-                )
-
-        return res
+                print(f"\rBootstrap sample {i+1}/{sample_num}", end="", flush=True)
+        
+            # Generate bootstrap sample indices
+            bootstrap_indices = np.random.choice(n_samples, size=n_samples, replace=True)
+        
+            # Create bootstrap samples
+            X_bootstrap = self.X[bootstrap_indices]
+            y_bootstrap = self.y[bootstrap_indices] if self.y is not None else None
+        
+            # Fit extractor on bootstrap sample
+            extractor.fit(X_bootstrap, y_bootstrap, **arguments_fit)
+        
+            # Extract metafeatures
+            extraction_result = extractor.extract(**arguments_extract)
+        
+            # Handle different return formats (with or without time)
+            if len(extraction_result) == 3:
+                names, vals, times = extraction_result
+                mtf_time_list.append(times)
+            else:
+                names, vals = extraction_result
+                mtf_time_list.append([0.0] * len(vals))
+        
+            # Store names from first extraction (should be consistent across samples)
+            if mtf_names is None:
+                mtf_names = names
+        
+            mtf_vals_list.append(vals)
+    
+        if verbose > 0:
+            print()  # New line after progress
+    
+        # Convert lists to numpy arrays
+        mtf_vals = np.array(mtf_vals_list).T  # Shape: (n_metafeatures, sample_num)
+        mtf_time = np.array(mtf_time_list).T  # Shape: (n_metafeatures, sample_num)
+    
+        return np.array(mtf_names), mtf_vals, mtf_time
 
     def extract_with_confidence(
         self,
