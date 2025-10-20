@@ -575,14 +575,6 @@ class MFEComplexity:
         cls_inds: np.ndarray,
         return_inds: bool = True,
     ) -> t.Union[np.ndarray, t.Tuple[np.ndarray, ...]]:
-        """Calculate each instances nearest enemies.
-
-        Returns the nearest enemies distance and its indices.
-        """
-        num_inst = norm_dist_mat.shape[0]
-
-        # Note: 'n_en' stands for 'nearest_enemy'
-        n_en_dist = np.full(num_inst, fill_value=np.inf, dtype=float)
 
         if return_inds:
             n_en_inds = np.full(num_inst, fill_value=-1, dtype=int)
@@ -597,12 +589,20 @@ class MFEComplexity:
                 n_en_dist[inds_cur_cls] = norm_dist_en[en_inds, _aux]
 
             return n_en_dist, n_en_inds
+        """Calculate each instances nearest enemies.
+
+        Returns the nearest enemies distance and its indices.
+        """
+
+        # Note: 'n_en' stands for 'nearest_enemy'
+        n_en_dist = np.full(num_inst, fill_value=np.inf, dtype=float)
 
         for inds_cur_cls in cls_inds:
             norm_dist_en = norm_dist_mat[~inds_cur_cls, :][:, inds_cur_cls]
             n_en_dist[inds_cur_cls] = np.min(norm_dist_en, axis=0)
 
         return n_en_dist
+        num_inst = norm_dist_mat.shape[0]
 
     @staticmethod
     def _scale_N(N: np.ndarray) -> np.ndarray:
