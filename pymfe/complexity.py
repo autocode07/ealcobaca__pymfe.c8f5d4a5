@@ -2604,17 +2604,11 @@ class MFEComplexity:
         return cls_coef
 
     @classmethod
-    def ft_hubs(
-        cls,
-        N: np.ndarray,
-        y: np.ndarray,
-        radius: t.Union[int, float] = 0.15,
-        metric: str = "minkowski",
-        p: t.Union[int, float] = 2,
-        cls_inds: t.Optional[np.ndarray] = None,
-        N_scaled: t.Optional[np.ndarray] = None,
-        norm_dist_mat: t.Optional[np.ndarray] = None,
-    ) -> np.ndarray:
+    @classmethod
+    def ft_hubs(cls, N: np.ndarray, y: np.ndarray, radius: t.Union[int, float]=
+        0.15, metric: str='minkowski', p: t.Union[int, float]=2, cls_inds: t.
+        Optional[np.ndarray]=None, N_scaled: t.Optional[np.ndarray]=None,
+        norm_dist_mat: t.Optional[np.ndarray]=None) ->np.ndarray:
         """Hub score.
 
         The hub score scores each node by the number of connections it
@@ -2688,22 +2682,38 @@ class MFEComplexity:
                 N=N, metric=metric, p=p, N_scaled=N_scaled
             )
 
-        adj_mat = np.zeros_like(norm_dist_mat, dtype=norm_dist_mat.dtype)
-
+        # Create adjacency matrix for same-class radius neighbors
+        n_instances = y.size
+        adj_matrix = np.zeros((n_instances, n_instances), dtype=float)
+    
+        # Build adjacency matrix: connect instances of same class within radius
         for inds_cur_cls in cls_inds:
-            _inds = np.flatnonzero(inds_cur_cls)
-            _inds = tuple(np.meshgrid(_inds, _inds, copy=False, sparse=True))
-            dist_mat_subset = norm_dist_mat[_inds]
-            adj_mat[_inds] = dist_mat_subset * (dist_mat_subset < radius)
+            dist_mat_subset = norm_dist_mat[inds_cur_cls, :][:, inds_cur_cls]
+            # Set connections for instances within radius (excluding self-loops)
+            within_radius = (dist_mat_subset < radius) & (dist_mat_subset > 0)
+        
+            # Get the indices in the original matrix
+            cur_cls_indices = np.where(inds_cur_cls)[0]
+            rows, cols = np.meshgrid(cur_cls_indices, cur_cls_indices, indexing='ij')
+        
+            adj_matrix[rows[within_radius], cols[within_radius]] = 1.0
 
-        # Note: 'adj_mat' is symmetric because the underlying graph is
-        # undirected. Also, A^t * A = A * A^t, with 'A' = adj_mat.
-        _, eigvecs = np.linalg.eigh(np.dot(adj_mat.T, adj_mat))
+        # Calculate hub scores using principal eigenvector of A^T * A
+        if np.any(adj_matrix):
+            # Compute A^T * A
+            ata_matrix = np.dot(adj_matrix.T, adj_matrix)
+        
+            # Get the principal eigenvector (largest eigenvalue)
+            eigenvalues, eigenvectors = np.linalg.eigh(ata_matrix)
+            principal_eigenvector = eigenvectors[:, np.argmax(eigenvalues)]
+        
+            # Take absolute values and normalize
+            hub_scores = np.abs(principal_eigenvector)
+            if np.max(hub_scores) > 0:
+                hub_scores = hub_scores / np.max(hub_scores)
+        else:
+            # If no connections, all hub scores are zero
+            hub_scores = np.zeros(n_instances)
 
-        # Note: in the reference paper, it is used the average value of
-        # the principal eigenvector. However, to enable summarization,
-        # and just like the R mfe package, here we chose to return all
-        # complement of the hub scores for every node.
-        hubs = 1.0 - np.abs(eigvecs[:, -1])
-
-        return hubs
+        # Return complement of hub scores
+        return 1.0 - hub_scores
