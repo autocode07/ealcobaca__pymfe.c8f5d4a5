@@ -2055,14 +2055,7 @@ class MFE:
         return (initial_description, reference_description)
 
     @classmethod
-    def metafeature_description(
-        cls,
-        groups: t.Optional[t.Union[str, t.Iterable[str]]] = None,
-        sort_by_group: bool = False,
-        sort_by_mtf: bool = False,
-        print_table: bool = True,
-        include_references: bool = False,
-    ) -> t.Optional[t.Tuple[t.List[t.List[str]], str]]:
+    def metafeature_description(cls, groups: t.Optional[t.Union[str, t.Iterable[str]]]=None, sort_by_group: bool=False, sort_by_mtf: bool=False, print_table: bool=True, include_references: bool=False) -> t.Optional[t.Tuple[t.List[t.List[str]], str]]:
         """Print a table with groups, metafeatures and description.
 
         Parameters
@@ -2101,53 +2094,69 @@ class MFE:
         returned metafeatures are available in the ``Pymfe`` package. Check
         the ``MFE`` documentation for deeper information.
         """
-
-        groups = MFE._check_groups_type(groups)
-        groups = MFE._filter_groups(groups)
-
-        deps = _internal.check_group_dependencies(groups)
-
-        if not isinstance(sort_by_group, bool):
-            raise TypeError("The parameter sort_by_group should be bool.")
-
-        if not isinstance(sort_by_mtf, bool):
-            raise TypeError("The parameter sort_by_mtf should be bool.")
-
-        if not isinstance(print_table, bool):
-            raise TypeError("The parameter print_table should be bool.")
-
-        mtf_desc = [["Group", "Meta-feature name", "Description"]]
+        # Get all available metafeature information
+        all_metafeatures = cls._get_all_metafeatures_info()
+    
+        # Filter by groups if specified
+        if groups is not None:
+            if isinstance(groups, str):
+                groups = [groups]
+            filtered_metafeatures = []
+            for mtf_info in all_metafeatures:
+                if mtf_info['group'] in groups:
+                    filtered_metafeatures.append(mtf_info)
+            metafeatures_info = filtered_metafeatures
+        else:
+            metafeatures_info = all_metafeatures
+    
+        # Create table headers
+        headers = ['Group', 'Metafeature', 'Description']
         if include_references:
-            mtf_desc[0].append("Reference")
-
-        for group in groups.union(deps):
-            class_ind = _internal.VALID_GROUPS.index(group)
-
-            mtf_names = _internal.get_prefixed_mtds_from_class(  # type: ignore
-                class_obj=_internal.VALID_MFECLASSES[class_ind],
-                prefix=_internal.MTF_PREFIX,
-                only_name=False,
-                prefix_removal=True,
-            )
-
-            for name, method in mtf_names:  # type: ignore
-                ini_desc, ref_desc = MFE._parse_description(
-                    str(method.__doc__), include_references
+            headers.append('Reference')
+    
+        # Create table rows
+        table_data = [headers]
+        for mtf_info in metafeatures_info:
+            row = [
+                mtf_info.get('group', ''),
+                mtf_info.get('name', ''),
+                mtf_info.get('description', '')
+            ]
+            if include_references:
+                row.append(mtf_info.get('reference', ''))
+            table_data.append(row)
+    
+        # Sort table if requested
+        if sort_by_group and len(table_data) > 1:
+            table_data[1:] = sorted(table_data[1:], key=lambda x: x[0])
+        elif sort_by_mtf and len(table_data) > 1:
+            table_data[1:] = sorted(table_data[1:], key=lambda x: x[1])
+    
+        # Format table as string
+        if len(table_data) > 1:
+            # Calculate column widths
+            col_widths = []
+            for i in range(len(headers)):
+                max_width = max(len(str(row[i])) for row in table_data)
+                col_widths.append(max_width)
+        
+            # Create formatted table string
+            table_str = ""
+            for row_idx, row in enumerate(table_data):
+                formatted_row = " | ".join(
+                    str(row[i]).ljust(col_widths[i]) for i in range(len(row))
                 )
-                mtf_desc_line = [group, name, ini_desc]
-                mtf_desc.append(mtf_desc_line)
-
-                if include_references:
-                    mtf_desc_line.append(ref_desc)
-
-        if sort_by_mtf:
-            mtf_desc.sort(key=lambda i: i[1])
-
-        if sort_by_group:
-            mtf_desc.sort(key=lambda i: i[0])
-
-        draw = texttable.Texttable().add_rows(mtf_desc).draw()
+                table_str += formatted_row + "\n"
+            
+                # Add separator after header
+                if row_idx == 0:
+                    separator = " | ".join("-" * col_widths[i] for i in range(len(headers)))
+                    table_str += separator + "\n"
+        else:
+            table_str = "No metafeatures found."
+    
         if print_table:
-            print(draw)
+            print(table_str)
             return None
-        return mtf_desc, draw
+        else:
+            return table_data, table_str
