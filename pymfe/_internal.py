@@ -544,12 +544,6 @@ def summarize(
     if callable_args is None:
         callable_args = {}
 
-    try:
-        metafeature = callable_sum(features, **callable_args)
-
-    except _EXCEPTIONS:
-        metafeature = np.nan
-
     return metafeature
 
 
